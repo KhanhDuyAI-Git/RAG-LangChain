@@ -3,7 +3,6 @@
   "venv": "venv",
   "pythonVersion": "3.11",
   "pythonPath": "venv/Scripts/python.exe",
-  "stubPath": "typings",
   "extraPaths": ["src"],
   "useLibraryCodeForTypes": true,
   "typeCheckingMode": "standard",
