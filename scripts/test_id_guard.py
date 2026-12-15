@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from api.deps import get_permission_card
+from ingestion.config import Settings
 from router.turn import run_turn
 
 SCENARIOS = [
@@ -39,7 +40,7 @@ SCENARIOS = [
 
 
 def main() -> None:
-    card = get_permission_card(x_token="3861827")
+    card = get_permission_card(x_token=Settings.RECEPTIONIST_TOKEN)
     for i, q in enumerate(SCENARIOS, 1):
         print("=" * 70)
         print(f"SCENARIO {i}: {q}")

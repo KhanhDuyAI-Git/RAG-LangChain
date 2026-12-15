@@ -72,7 +72,8 @@ if __name__ == "__main__":
     from api.deps import PermissionCard, Role, get_permission_card
     
     # Get permission card (this would normally come from FastAPI dependency)
-    card = get_permission_card("3861827")
+    from ingestion.config import Settings
+    card = get_permission_card(Settings.RECEPTIONIST_TOKEN)
     
     # Build tools
     tools, allowed_stores = build_tools(card)

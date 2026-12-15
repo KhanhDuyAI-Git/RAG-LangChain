@@ -93,7 +93,9 @@ if __name__ == "__main__":
     from tools.registry import build_tools
     from router.schema import build_tool_ai_schemas
 
-    card = get_permission_card("3861827")
+    from ingestion.config import Settings
+
+    card = get_permission_card(Settings.RECEPTIONIST_TOKEN)
     tools, _ = build_tools(card)
     schema_tools = build_tool_ai_schemas(tools)
     llm_with_tool = llm.bind_tools(schema_tools, tool_choice="auto")

@@ -34,10 +34,10 @@ def run_turn(
     tool_schemas = build_tool_ai_schemas(tools)        # list[dict]
     schemas_by_name = build_schema_lookup(tool_schemas)
     tools_by_name = {fn.__name__: fn for fn in tools}
-    # First round forces a tool call — every question must hit the
-    # tools, never answered from memory. Later rounds use "auto" so the
-    # model may return plain text once it has enough results.
-    llm_first = llm.bind_tools(tool_schemas, tool_choice="required")
+    # tool_choice="auto" every round: chitchat and questions about the
+    # conversation itself are answered directly; factual questions
+    # (services, prices, appointments) still trigger tool calls per the
+    # system prompt rules.
     llm_with_tool = llm.bind_tools(tool_schemas, tool_choice="auto")
     ROLE_TO_MESSAGE = {"user": HumanMessage, "assistant": AIMessage}
 
@@ -57,6 +57,7 @@ def run_turn(
     # MAX_TOOL_ROUNDS is hit.
     MAX_TOOL_ROUNDS = 5
     citations: list[dict] = []
+    tool_used: list[str] = []
     seen_citations: set[tuple] = set()
 
     # Provenance tracking: IDs the model may legitimately use are only
@@ -69,12 +70,11 @@ def run_turn(
         known_ids.update(extract_ids(content))
 
     for round_no in range(MAX_TOOL_ROUNDS):
-        active_llm = llm_first if round_no == 0 else llm_with_tool
-        response = active_llm.invoke(messages)
+        response = llm_with_tool.invoke(messages)
         print(f"[debug] round={round_no} tool_calls={response.tool_calls}")
 
         if not response.tool_calls:
-            return {"answer": response.content, "citations": citations}
+            return {"answer": response.content, "citations": citations, "tool_used": tool_used}
 
         messages.append(response)                # AIMessage carrying tool_calls
         # Required order: AIMessage(tool_calls) -> matching ToolMessages
@@ -90,6 +90,7 @@ def run_turn(
             print(f"[debug] tool={proposal_tool['name']} args={proposal_tool['args']} valid={ok} err={err}")
 
             if ok:
+                tool_used.append(proposal_tool["name"])
                 try:
                     tool_fn = tools_by_name[proposal_tool["name"]]
                     tool_result = tool_fn(**proposal_tool["args"])
@@ -120,6 +121,7 @@ def run_turn(
     return {
         "answer": final.content or "Xin lỗi, tôi chưa xử lý được yêu cầu này.",
         "citations": citations,
+        "tool_used": tool_used,
     }
 
 
@@ -147,8 +149,8 @@ def _collect_citations(result: dict, citations: list[dict], seen: set[tuple]) ->
 if __name__ == "__main__":
     from session_memory.store import get_redis
 
-    card = get_permission_card("3861827")
-    ss_id = "ss_id2"
+    card = get_permission_card("")
+    ss_id = "ss_id4"
     try:
         get_redis().delete(f"session:{ss_id}:history")  # clear for testing
     except Exception:

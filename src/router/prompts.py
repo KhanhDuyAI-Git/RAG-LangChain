@@ -21,6 +21,10 @@ _ROLE_DESC = {
 
 # Rules every role must follow.
 _SHARED_RULES = """
+Conversation rules:
+- Greetings, chitchat, thanks, and questions about the conversation itself (e.g. the user's name mentioned earlier) -> reply directly with plain text. Do NOT call any tool for these.
+- Anything about services, prices, schedules, appointments, or clinic policies -> you MUST call the relevant tool first; never answer those from memory.
+
 Mandatory rules:
 1. Never conclude "no information available" before trying all reasonable paths; only suggest calling the hotline after you have tried the relevant tools and they still yield nothing.
 2. Service prices: use lookup_service (or resolve_service) to get exact prices. Never state a price figure without calling a tool first. When the customer asks for a list of all services, call lookup_service with no arguments.

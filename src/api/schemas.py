@@ -16,3 +16,4 @@ class AskResponse(BaseModel):
     answer: str
     citations: list[dict]
     cached: bool
+    tool_used: list[str] = []

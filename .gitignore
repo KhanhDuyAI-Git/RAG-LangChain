@@ -43,3 +43,5 @@ gap.md
 learning_strategy.md
 frontend/learning-overview.html
 practice/
+# runtime logs
+*.log

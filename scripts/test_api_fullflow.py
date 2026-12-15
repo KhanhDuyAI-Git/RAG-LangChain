@@ -2,12 +2,15 @@
 Run: PYTHONPATH=src uvicorn api.app:app --port 8000
 Then: python scripts/test_api_fullflow.py
 """
-import json, sqlite3, urllib.request
+import json, sqlite3, sys, urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from ingestion.config import Settings
 
 BASE = "http://localhost:8000"
 DB = Path("data/public/sql/clinic.db")
-RECEP = "3861827"
+RECEP = Settings.RECEPTIONIST_TOKEN
 
 def ask(question, session_id, token=None):
     body = json.dumps({"question": question, "session_id": session_id}).encode()

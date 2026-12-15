@@ -5,7 +5,10 @@
 
 from enum import Enum
 
+from pathlib import Path
+
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from redis import Redis
 
 from api.deps import PermissionCard, get_permission_card
@@ -29,6 +32,12 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/chat", include_in_schema=False)
+def chat_page() -> FileResponse:
+    """Serve the thin demo chat UI (spec step 7)."""
+    return FileResponse(Path(__file__).parent / "static" / "chat.html")
+
+
 @app.post("/ask", response_model=AskResponse)
 def ask(
     request: AskRequest,
@@ -48,6 +57,7 @@ def ask(
         answer=result["answer"],
         citations=result.get("citations", []),
         cached=False,
+        tool_used=result.get("tool_used", []),
     )
 
 
