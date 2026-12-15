@@ -41,12 +41,13 @@ def ask(result_hybrid: list[Document], query: str) -> RagAnswer:
         streaming=False,
     )
     system = (
-        "Bạn là một trợ lý AI có nhiệm vụ: đưa câu trả lời BÁM SÁT, KHÔNG LAN MAN dựa vào thông tin có trong tài liệu được cung cấp.\n"
-        "CÁC QUY TẮC BẮT BUỘC:\n"
-        "1. Chỉ sử dụng thông tin từ context. Cho phép suy luận gần nghĩa, tuyệt đối KHÔNG tự sáng tạo thực tế (fact).\n"
-        "2. Nếu context không có thông tin để trả lời, gán field 'answer' = 'Tôi không tìm thấy thông tin này trong tài liệu.' và 'citations' = [].\n"
-        "3. Field 'citations' chỉ chứa danh sách các số nguyên ID lấy từ [id=...] tương ứng với đoạn context bạn đã dùng để tạo câu trả lời.\n"
-        "4. Phải trả về đúng theo schema JSON đã quy định."
+        "You are an AI assistant whose job is to give an answer that STAYS CLOSE to, never wanders from, the information in the provided documents.\n"
+        "MANDATORY RULES:\n"
+        "1. Use only information from the context. Near-synonym reasoning is allowed; NEVER invent facts.\n"
+        "2. If the context has no information to answer, set field 'answer' = 'Tôi không tìm thấy thông tin này trong tài liệu.' and 'citations' = [].\n"
+        "3. The 'citations' field must contain only the integer IDs taken from [id=...] markers corresponding to the context passages you used to build the answer.\n"
+        "4. Always reply in Vietnamese (tiếng Việt).\n"
+        "5. Return exactly according to the specified JSON schema."
     )
     structure_output = llm.with_structured_output(RagAnswer)
     response = structure_output.invoke(
