@@ -69,8 +69,9 @@ def book_appointment(
         patient_name: Customer full name, stored in the patients table.
         patient_phone: Customer phone number (Vietnamese mobile, e.g.
             ``0901234567``); used to find or create the patient record.
-        service_id: Service code (e.g. 'DV-001'), must be resolved
-            beforehand via lookup_service.
+        service_id: Service code (e.g. 'DV_CLEAN'). Must come from a
+            resolve_service result in this conversation — never invent
+            one.
         start_time: Start time as 'YYYY-MM-DD HH:MM', must align with
             the head of a 30-minute slot inside working hours.
         doctor: Doctor ID (optional). Empty = auto-assign the first
@@ -111,10 +112,16 @@ def book_appointment(
     if day == datetime.today().date() and start_min <= now_min:
         return {"status": "invalid", "reason": "time already passed"}
 
-    # service_id must exist in the services table (also fetches duration).
+    # service_id must exist in the services table (also fetches duration
+    # and name — both are snapshotted onto the appointment row).
     duration = avail.get_service_duration(service_id)
     if duration is None:
         return {"status": "invalid", "reason": "service not found"}
+    with sqlite3.connect(DB_PATH) as conn:
+        service_name = conn.execute(
+            "SELECT service_name FROM services WHERE service_id = ?",
+            (service_id,),
+        ).fetchone()[0]
 
     # start_time must sit on a 30-minute grid boundary, and the whole
     # duration (rounded up to whole slots) must fit inside 08:00–18:00.
@@ -174,9 +181,10 @@ def book_appointment(
         conn.execute(
             "INSERT INTO appointments "
             "(id, patient_id, doctor_id, service_id, start_time, "
-            " duration_minutes, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+            " duration_minutes, status, full_name, service_name) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
             (appt_id, patient_id, assigned, service_id,
-             start_time, duration),
+             start_time, duration, patient_name.strip(), service_name),
         )
         conn.execute("COMMIT")
     except Exception:
@@ -189,8 +197,10 @@ def book_appointment(
         "status": "booked",
         "appointment_id": appt_id,
         "patient_id": patient_id,
+        "patient_name": patient_name.strip(),
         "doctor": assigned,
         "service_id": service_id,
+        "service_name": service_name,
         "start_time": start_time,
         "duration_minutes": duration,
     }

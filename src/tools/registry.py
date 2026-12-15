@@ -16,12 +16,18 @@ from tools.confirm_appointment import confirm_appointment
 from tools.lookup_appointment import lookup_appointment
 from tools.reschedule_appointment import reschedule_appointment
 from tools.lookup_service import lookup_service
+from tools.resolve_service import resolve_service
 from tools.vector_search import vector_search
 
 
-_VECTOR_SEARCH_DOC = """Search the clinic knowledge base for information such as services,
-prices, policies, and procedures, and return the most relevant chunks
-with citations. This is the default tool for general questions.
+_VECTOR_SEARCH_DOC = """Search the clinic knowledge base for general information
+such as procedures, policies, opening hours, and clinic guidelines,
+and return the most relevant chunks with citations.
+
+Do NOT use this for service names, prices, durations, or doctor
+schedules — those are handled by lookup_service and
+check_availability. Use vector_search only for questions about how
+the clinic works, not what it sells or when it is free.
 
 Args:
     question: The customer question or topic to look up.
@@ -42,6 +48,7 @@ def _make_vector_search(card: PermissionCard) -> Callable:
 TOOL_FACTORIES: dict[str, Callable[[PermissionCard], Callable]] = {
     "vector_search": _make_vector_search,
     "lookup_service": lambda card: lookup_service,
+    "resolve_service": lambda card: resolve_service,
     "check_availability": lambda card: check_availability,
     "book_appointment": lambda card: book_appointment,
     "lookup_appointment": lambda card: lookup_appointment,

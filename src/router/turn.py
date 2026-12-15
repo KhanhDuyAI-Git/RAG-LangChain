@@ -3,14 +3,18 @@ import json
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from api.deps import PermissionCard, get_permission_card
-from api.schemas import AskRequest
-from router.schema import build_tool_schemas
+from router.schema import build_tool_ai_schemas
 from session_memory.store import get_session_history, append_message_session
 from tools.registry import build_tools
 from langchain_openai import ChatOpenAI
 from ingestion.config import Settings
-from router.validate import build_schema_lookup, validate_proposal
-from router.prompts import SYSTEM_PROMPT
+from router.validate import (
+    build_schema_lookup,
+    extract_ids,
+    validate_id_provenance,
+    validate_proposal_tool,
+)
+from router.prompts import get_system_prompt
 
 llm = ChatOpenAI(
     model=Settings.LLM_MODEL,
@@ -26,11 +30,15 @@ def run_turn(
 ) -> dict:
 
     
-    tools, stores = build_tools(card)
-    schema = build_tool_schemas(tools)        # list[dict]
-    schemas_by_name = build_schema_lookup(schema)
-    tool_fns = {fn.__name__: fn for fn in tools}
-    llm_with_tool = llm.bind_tools(schema, tool_choice="auto")
+    tools, _ = build_tools(card)
+    tool_schemas = build_tool_ai_schemas(tools)        # list[dict]
+    schemas_by_name = build_schema_lookup(tool_schemas)
+    tools_by_name = {fn.__name__: fn for fn in tools}
+    # First round forces a tool call — every question must hit the
+    # tools, never answered from memory. Later rounds use "auto" so the
+    # model may return plain text once it has enough results.
+    llm_first = llm.bind_tools(tool_schemas, tool_choice="required")
+    llm_with_tool = llm.bind_tools(tool_schemas, tool_choice="auto")
     ROLE_TO_MESSAGE = {"user": HumanMessage, "assistant": AIMessage}
 
     history_messages = [
@@ -38,55 +46,75 @@ def run_turn(
         for item in history
     ]
     messages = [
-            SystemMessage(content=SYSTEM_PROMPT.format(today=date.today().isoformat(), role=card.role.value)),
+            SystemMessage(content=get_system_prompt(card.role.value, date.today().isoformat())),
             *history_messages,
             HumanMessage(content=question),
         ]
 
-    # 3C: vòng lặp tool-calling — mỗi vòng LLM đề xuất tool, code validate
-    # + thực thi, gắn ToolMessage, rồi hỏi lại. Kết thúc khi model trả
-    # text (không còn tool_calls) hoặc chạm MAX_TOOL_ROUNDS.
+    # Phase 3C: tool-calling loop — each round the LLM proposes tools,
+    # code validates + executes them, appends ToolMessages, then asks
+    # again. Ends when the model returns plain text (no tool_calls) or
+    # MAX_TOOL_ROUNDS is hit.
     MAX_TOOL_ROUNDS = 5
     citations: list[dict] = []
     seen_citations: set[tuple] = set()
+
+    # Provenance tracking: IDs the model may legitimately use are only
+    # those already visible in context — seeded from history/system/user
+    # message and extended with every tool result. An ID arg that was
+    # never emitted by a tool (or said by the user) is a hallucination.
+    known_ids: set[str] = set()
+    for m in messages:
+        content = m.content if isinstance(m.content, str) else str(m.content)
+        known_ids.update(extract_ids(content))
+
     for round_no in range(MAX_TOOL_ROUNDS):
-        response = llm_with_tool.invoke(messages)
+        active_llm = llm_first if round_no == 0 else llm_with_tool
+        response = active_llm.invoke(messages)
         print(f"[debug] round={round_no} tool_calls={response.tool_calls}")
 
         if not response.tool_calls:
             return {"answer": response.content, "citations": citations}
 
-        messages.append(response)                # AIMessage chứa tool_calls
-        # Thứ tự bắt buộc: AIMessage(tool_calls) -> các ToolMessage
-        # tương ứng (match bằng tool_call_id), mỗi call đúng 1 ToolMessage.
-        for tool in response.tool_calls:
-            ok, err = validate_proposal(tool, schemas_by_name)
-            print(f"[debug] tool={tool['name']} args={tool['args']} valid={ok} err={err}")
+        messages.append(response)                # AIMessage carrying tool_calls
+        # Required order: AIMessage(tool_calls) -> matching ToolMessages
+        # (paired by tool_call_id), exactly one ToolMessage per call.
+        for proposal_tool in response.tool_calls:
+            ok, err = validate_proposal_tool(proposal_tool, schemas_by_name)
+
+            if ok:
+                ok, err = validate_id_provenance(proposal_tool, known_ids)
+                if not ok:
+                    print(f"[debug] BLOCKED invented IDs: {err}")
+
+            print(f"[debug] tool={proposal_tool['name']} args={proposal_tool['args']} valid={ok} err={err}")
 
             if ok:
                 try:
-                    fn = tool_fns[tool["name"]]
-                    result = fn(**tool["args"])
-                    if hasattr(result, "model_dump"):
-                        result = result.model_dump()
-                    tool_content = json.dumps(result, ensure_ascii=False, default=str)
-                    _collect_citations(result, citations, seen_citations)
+                    tool_fn = tools_by_name[proposal_tool["name"]]
+                    tool_result = tool_fn(**proposal_tool["args"])
+                    if hasattr(tool_result, "model_dump"):
+                        tool_result = tool_result.model_dump()
+                    result_content = json.dumps(tool_result, ensure_ascii=False, default=str)
+                    _collect_citations(tool_result, citations, seen_citations)
                 except Exception as e:
-                    # Tool crash không được làm sập turn — feed error
-                    # lại cho model để nó tự phục hồi hoặc báo lỗi.
+                    # A crashing tool must not take down the turn — feed
+                    # the error back so the model can recover or report it.
                     print(f"[debug] tool exception: {type(e).__name__}: {e}")
-                    tool_content = json.dumps(
+                    result_content = json.dumps(
                         {"status": "error", "reason": f"{type(e).__name__}: {e}"},
                         ensure_ascii=False,
                     )
             else:
-                tool_content = json.dumps({"error": err})
-            print(f"[debug] tool result: {tool_content}")
+                result_content = json.dumps({"error": err})
+            preview = result_content if len(result_content) <= 500 else result_content[:500] + "…"
+            print(f"[debug] tool result: {preview}")
+            known_ids |= extract_ids(result_content)
 
-            messages.append(ToolMessage(content=tool_content, tool_call_id=tool["id"]))
+            messages.append(ToolMessage(content=result_content, tool_call_id=proposal_tool["id"]))
 
-    # Hết vòng mà model vẫn đòi tool -> ép trả lời text bằng llm thường
-    # (không bind tools) để tránh tool_call vô hạn.
+    # Rounds exhausted while the model still wants tools -> force a
+    # plain-text answer via the unbound llm to avoid infinite tool calls.
     final = llm.invoke(messages)
     print(f"[debug] final tool_calls={final.tool_calls} content={final.content[:200]!r}")
     return {
@@ -121,9 +149,12 @@ if __name__ == "__main__":
 
     card = get_permission_card("3861827")
     ss_id = "ss_id2"
-    get_redis().delete(f"session:{ss_id}:history")  # clear để test
+    try:
+        get_redis().delete(f"session:{ss_id}:history")  # clear for testing
+    except Exception:
+        pass  # Redis down is fine — history already has a fallback
 
-    print("Chat mode (Ctrl+C hoặc 'exit' để thoát):")
+    print("Chat mode (Ctrl+C or 'exit' to quit):")
     while True:
         try:
             question = input("You: ").strip()

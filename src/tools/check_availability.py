@@ -150,8 +150,9 @@ def check_availability(
     other patients.
 
     Args:
-        service_id: Exact service identifier. Optional when ``service``
-            is given — the name is resolved internally.
+        service_id: Exact service identifier. Prefer passing ``service``
+            instead — the name is resolved internally. If you do pass an
+            ID it must come from a resolve_service result, never invented.
         date: Target date in ``YYYY-MM-DD`` format.
         service: Free-text service name (e.g. "cạo vôi răng"). Used to
             resolve ``service_id`` when the exact ID is not known.
@@ -200,9 +201,18 @@ def check_availability(
 
     names = doctor_names()
     availability = []
+    # Slots earlier than "now" are useless when the target day is today —
+    # book_appointment would reject them anyway ("time already passed").
+    now_hhmm = None
+    if d == datetime.today().date():
+        now = datetime.now()
+        now_hhmm = f"{now.hour:02d}:{now.minute:02d}"
+
     for doc in doctors:
         busy = _busy_cells(doc, d)
         times = _free_starts(busy, cells_needed)
+        if now_hhmm is not None:
+            times = [t for t in times if t > now_hhmm]
         if times:
             availability.append({
                 "doctor": doc,

@@ -17,9 +17,12 @@ from tools.types import Status, VectoreSearchResponse
 
 
 def vector_search(question: str, list_store: list[str]) -> VectoreSearchResponse:
-    """Search the clinic knowledge base for information such as services,
-    prices, policies, and procedures, and return the most relevant chunks
-    with citations. This is the default tool for general questions.
+    """Search the clinic knowledge base for general information such as
+    procedures, policies, opening hours, and clinic guidelines, and
+    return the most relevant chunks with citations.
+
+    Do NOT use this for service names, prices, durations, or schedules —
+    those belong to lookup_service and check_availability.
 
     Args:
         question: The customer question or topic to look up.

@@ -16,6 +16,7 @@ class Role(str, Enum):
 CUSTOMER_TOOLS = [
     "vector_search",
     "lookup_service",
+    "resolve_service",
     "check_availability",
     "book_appointment",
 ]

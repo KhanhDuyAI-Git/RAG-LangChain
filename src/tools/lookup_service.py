@@ -14,7 +14,8 @@ def lookup_service(service: str = "", service_id: str = "") -> dict:
     - No arguments: list the full service catalog with prices —
       use for questions like "có những dịch vụ nào".
     - Pass ``service`` (free-text name, e.g. "teeth cleaning") to get
-      candidate matches with IDs and descriptions — no prices.
+      candidate matches with IDs, descriptions, durations and prices —
+      this is usually all you need to answer a service question.
     - Pass ``service_id`` (exact ID returned by this tool) to get the
       authoritative record including the price.
 
@@ -28,8 +29,8 @@ def lookup_service(service: str = "", service_id: str = "") -> dict:
 
     Returns:
         List mode returns all services with prices. Recall mode returns
-        candidate matches without prices. Exact mode returns one service
-        record with price details.
+        candidate matches with duration and price. Exact mode returns
+        one service record with price details.
     """
     # List mode: no arguments -> full catalog from the services table.
     if not service and not service_id:
@@ -37,7 +38,7 @@ def lookup_service(service: str = "", service_id: str = "") -> dict:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
                 "SELECT service_id, service_name, category, price_vnd, unit, "
-                "duration_minutes FROM services ORDER BY category, service_name"
+                "duration_minutes, description FROM services ORDER BY category, service_name"
             ).fetchall()
         return {
             "status": "success",
@@ -87,21 +88,24 @@ def lookup_service(service: str = "", service_id: str = "") -> dict:
                 "description": meta["description"],
             })
 
-        # Recall metadata has no duration — join the services table so
-        # candidates still carry it without exposing prices.
+        # Recall metadata lacks duration/price — join the services table
+        # so candidates carry the authoritative values in one call.
         if candidates:
             ids = [c["service_id"] for c in candidates]
             placeholders = ",".join("?" for _ in ids)
             with sqlite3.connect(DB_PATH) as conn:
                 conn.row_factory = sqlite3.Row
                 dur_rows = conn.execute(
-                    f"SELECT service_id, duration_minutes FROM services "
-                    f"WHERE service_id IN ({placeholders})",
+                    f"SELECT service_id, duration_minutes, price_vnd, unit "
+                    f"FROM services WHERE service_id IN ({placeholders})",
                     ids,
                 ).fetchall()
-            durations = {r["service_id"]: r["duration_minutes"] for r in dur_rows}
+            extra = {r["service_id"]: r for r in dur_rows}
             for c in candidates:
-                c["duration_minutes"] = durations.get(c["service_id"])
+                row = extra.get(c["service_id"])
+                c["duration_minutes"] = row["duration_minutes"] if row else None
+                c["price_vnd"] = row["price_vnd"] if row else None
+                c["unit"] = row["unit"] if row else None
 
         if not candidates:
             return {"status": "not_found", "candidates": []}
