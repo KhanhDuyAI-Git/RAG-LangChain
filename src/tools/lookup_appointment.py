@@ -9,6 +9,7 @@ VALID_STATUSES = {"pending", "confirmed", "unreachable", "no_show", "cancelled"}
 
 
 def lookup_appointment(
+    appointment_id: str = "",
     date: str = "",
     date_to: str = "",
     doctor_id: str = "",
@@ -19,6 +20,9 @@ def lookup_appointment(
     """Query existing appointments with optional filters (receptionist use).
 
     Args:
+        appointment_id: Exact appointment ID (e.g. ``APT-1051``). Use
+            this when the user references a specific booking — it is the
+            only reliable way to resolve "lịch APT-XXXX".
         date: Start of the date range, ``YYYY-MM-DD``. Alone it matches
             that single day; combined with ``date_to`` it bounds a range.
         date_to: End of the date range, ``YYYY-MM-DD`` (inclusive). Only
@@ -64,6 +68,10 @@ def lookup_appointment(
 
     conditions = []
     params = []
+
+    if appointment_id:
+        conditions.append("a.id = ?")
+        params.append(appointment_id)
 
     if date and date_to:
         try:
