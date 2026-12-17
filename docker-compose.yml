@@ -1,0 +1,30 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      # Inside compose, Redis is the sibling service, not localhost.
+      REDIS_URL: redis://redis:6379/0
+      # Ollama stays on the host — Docker Desktop resolves this name;
+      # on Linux the extra_hosts entry below maps it too.
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      CHROMA_PERSIST_DIR: /data/chroma_db
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Persist the vector store across container rebuilds. Seed it on
+      # the host first (build_service_index.py / dispatcher_pdf.py), or
+      # run those steps with the container's env.
+      - chroma_data:/data/chroma_db
+    depends_on:
+      - redis
+
+volumes:
+  chroma_data:
