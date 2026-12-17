@@ -95,8 +95,9 @@ Placeholder — capture these once the app is running:
 
 | File | What to capture |
 |------|-----------------|
-| `docs/images/chat.png` | `/chat` with a normal Q&A (answer + citations panel) |
-| `docs/images/trace-booking.png` | `/chat` right panel mid-booking: `llm_round` → `validate` → `run_tool book_appointment` → `ToolMessage` nodes lit up |
+| `docs/images/chat.png` | `/chat` with a policy question: answer + citations/tools panel |
+| `docs/images/trace-mid.png` | Pipeline mid-flight: `LLM Router` node pulsing while the agent waits on the model |
+| `docs/images/trace-booking.png` | Full booking trace after completion: `resolve_service` → `check_availability` → `book_appointment` → `ToolMessage` nodes all green |
 | `docs/images/receptionist.png` | Same UI in receptionist mode showing the extra tools |
 
 ## Quickstart
