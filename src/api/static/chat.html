@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nha Khoa Đông Nam — Trợ lý</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --teal: #0F766E;
+    --teal-dark: #115E59;
+    --mint-bg: #CCFBF1;
+    --mint-text: #0F766E;
+    --bg: #F8FAFC;
+    --card: #FFFFFF;
+    --border: #E2E8F0;
+    --text: #0F172A;
+    --muted: #64748B;
+    --err-bg: #FEF2F2;
+    --err-text: #B91C1C;
+    --err-border: #FECACA;
+    --input-border: #CBD5E1;
+  }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 16px;
+    line-height: 1.55;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    background: var(--teal);
+    color: #fff;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 20px;
+    flex-shrink: 0;
+  }
+  header h1 { font-size: 18px; font-weight: 600; white-space: nowrap; }
+  .header-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+
+  /* Segmented role control */
+  .segmented {
+    display: flex;
+    background: rgba(255,255,255,0.15);
+    border-radius: 999px;
+    padding: 3px;
+    position: relative;
+  }
+  .segmented button {
+    border: none;
+    background: transparent;
+    color: rgba(255,255,255,0.75);
+    font-size: 13px;
+    padding: 6px 16px;
+    border-radius: 999px;
+    cursor: pointer;
+    position: relative;
+    z-index: 1;
+    transition: color 200ms;
+  }
+  .segmented button.active { color: var(--teal); font-weight: 600; }
+  .seg-thumb {
+    position: absolute;
+    top: 3px; bottom: 3px;
+    width: calc(50% - 3px);
+    background: #fff;
+    border-radius: 999px;
+    transition: left 200ms ease-out;
+    left: 3px;
+  }
+  .segmented.receptionist .seg-thumb { left: calc(50%); }
+
+  /* Token field — slides open for receptionist */
+  .token-wrap {
+    width: 0;
+    overflow: hidden;
+    transition: width 200ms ease-out;
+    flex-shrink: 0;
+  }
+  .token-wrap.open { width: 170px; }
+  .token-wrap input {
+    width: 170px;
+    padding: 7px 12px;
+    border: none;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.15);
+    color: #fff;
+    font-size: 13px;
+    outline: none;
+  }
+  .token-wrap input::placeholder { color: rgba(255,255,255,0.6); }
+  .token-wrap input:focus { background: rgba(255,255,255,0.25); }
+
+  .btn-new {
+    border: 1px solid rgba(255,255,255,0.6);
+    background: transparent;
+    color: #fff;
+    font-size: 13px;
+    padding: 7px 16px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 150ms;
+    white-space: nowrap;
+  }
+  .btn-new:hover { background: rgba(255,255,255,0.15); }
+
+  /* ---------- Layout ---------- */
+  main {
+    flex: 1;
+    max-width: 1280px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 20px;
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    gap: 20px;
+    min-height: 0;
+  }
+
+  /* ---------- Chat column ---------- */
+  .chat-col { display: flex; flex-direction: column; min-height: 0; }
+  #chat {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 2px;
+    min-height: 0;
+  }
+  .row { display: flex; gap: 10px; align-items: flex-end; }
+  .row.user { justify-content: flex-end; }
+  .avatar {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    background: var(--mint-bg);
+    color: var(--mint-text);
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .bubble {
+    max-width: 75%;
+    padding: 10px 14px;
+    border-radius: 16px;
+    font-size: 16px;
+    animation: rise 200ms ease-out;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .bubble.user {
+    background: var(--teal);
+    color: #fff;
+    border-bottom-right-radius: 4px;
+  }
+  .bubble.bot {
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: 0 1px 3px rgba(15,23,42,0.08);
+    border-bottom-left-radius: 4px;
+  }
+  .bubble.system {
+    background: var(--err-bg);
+    border: 1px solid var(--err-border);
+    color: var(--err-text);
+    align-self: center;
+    max-width: 90%;
+    font-size: 14px;
+  }
+  .cache-tag {
+    display: inline-block;
+    margin-top: 6px;
+    background: var(--mint-bg);
+    color: var(--mint-text);
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  /* Typing dots */
+  .dots span {
+    display: inline-block;
+    width: 6px; height: 6px;
+    margin: 0 2px;
+    border-radius: 50%;
+    background: var(--muted);
+    animation: bounce 1.2s infinite;
+  }
+  .dots span:nth-child(2) { animation-delay: 0.15s; }
+  .dots span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes bounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.5; }
+    30%           { transform: translateY(-4px); opacity: 1; }
+  }
+
+  /* ---------- Input bar ---------- */
+  #inputbar {
+    display: flex;
+    gap: 10px;
+    padding-top: 12px;
+  }
+  #input {
+    flex: 1;
+    padding: 12px 20px;
+    border: 1px solid var(--input-border);
+    border-radius: 999px;
+    font-size: 16px;
+    font-family: inherit;
+    outline: none;
+    background: #fff;
+    transition: border-color 150ms, box-shadow 150ms;
+  }
+  #input:focus {
+    border-color: var(--teal);
+    box-shadow: 0 0 0 3px rgba(15,118,110,0.15);
+  }
+  #send {
+    padding: 12px 26px;
+    background: var(--teal);
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    font-size: 16px;
+    cursor: pointer;
+    transition: background 150ms, transform 100ms;
+  }
+  #send:hover:not(:disabled) { background: var(--teal-dark); }
+  #send:active:not(:disabled) { transform: scale(0.98); }
+  #send:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* ---------- Backend panel ---------- */
+  .backend-col { min-height: 0; }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.08);
+    height: 100%;
+    overflow-y: auto;
+    padding: 16px;
+  }
+  .panel h2 {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted);
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 12px;
+  }
+  .panel-section { margin-bottom: 16px; }
+  .panel-section:last-child { margin-bottom: 0; }
+  .panel-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 8px;
+  }
+  .tool-badge {
+    display: inline-block;
+    background: var(--mint-bg);
+    color: var(--mint-text);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 8px;
+    margin: 0 6px 6px 0;
+    animation: pop 200ms ease-out;
+  }
+  @keyframes pop {
+    from { transform: scale(0.95); opacity: 0; }
+    to   { transform: scale(1);    opacity: 1; }
+  }
+  .cite-item {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    font-size: 13px;
+  }
+  .cite-src { font-weight: 600; color: var(--text); }
+  .cite-page { color: var(--teal); font-weight: 600; }
+  .cite-excerpt {
+    color: var(--muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: clamp;
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .panel-empty {
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    padding: 32px 8px;
+  }
+  .panel-updated { animation: fadein 150ms ease-out; }
+  @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+
+  /* ---------- Pipeline trace nodes ---------- */
+  #pipe { margin-bottom: 16px; }
+  .pipe-node {
+    border: 1px solid var(--border);
+    border-left: 3px solid #CBD5E1;
+    border-radius: 10px;
+    padding: 9px 12px;
+    margin-bottom: 10px;
+    background: #fff;
+    transition: border-color 200ms, box-shadow 200ms, background 200ms;
+  }
+  .pipe-node .pn-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .pipe-node .pn-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: #CBD5E1;
+    flex-shrink: 0;
+    transition: background 200ms;
+  }
+  .pipe-node .pn-title { font-weight: 600; color: var(--text); }
+  .pipe-node .pn-tag {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pipe-node .pn-detail {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: ui-monospace, Consolas, monospace;
+    max-height: 140px;
+    overflow-y: auto;
+  }
+  .pipe-node.st-active {
+    border-color: var(--teal);
+    border-left-color: var(--teal);
+    box-shadow: 0 0 0 3px rgba(15,118,110,0.15);
+  }
+  .pipe-node.st-active .pn-dot { background: var(--teal); animation: pulse 1s infinite; }
+  .pipe-node.st-active .pn-tag { color: var(--teal); }
+  .pipe-node.st-done { border-left-color: #16A34A; }
+  .pipe-node.st-done .pn-dot { background: #16A34A; }
+  .pipe-node.st-done .pn-tag { color: #16A34A; }
+  .pipe-node.st-error { border-left-color: var(--err-text); background: var(--err-bg); }
+  .pipe-node.st-error .pn-dot { background: var(--err-text); }
+  .pipe-node.st-error .pn-tag { color: var(--err-text); }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50%      { transform: scale(1.4); }
+  }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+    .backend-col { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Nha Khoa Đông Nam</h1>
+  <div class="header-right">
+    <div class="token-wrap" id="tokenWrap">
+      <input id="token" type="password" placeholder="Token lễ tân" autocomplete="off">
+    </div>
+    <div class="segmented" id="segmented">
+      <div class="seg-thumb"></div>
+      <button data-role="customer" class="active">Khách</button>
+      <button data-role="receptionist">Lễ tân</button>
+    </div>
+    <button class="btn-new" id="newSession">Phiên mới</button>
+  </div>
+</header>
+
+<main>
+  <section class="chat-col">
+    <div id="chat"></div>
+    <div id="inputbar">
+      <input id="input" placeholder="Nhập câu hỏi, ví dụ: Cạo vôi răng giá bao nhiêu?" autofocus>
+      <button id="send">Gửi</button>
+    </div>
+  </section>
+
+  <aside class="backend-col">
+    <div class="panel" id="panel">
+      <h2>Luồng dữ liệu</h2>
+      <div id="panelBody">
+        <div class="panel-empty">Hỏi một câu để xem luồng dữ liệu chạy qua từng node tại đây.</div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const chat = document.getElementById("chat");
+const panelBody = document.getElementById("panelBody");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("send");
+const segmented = document.getElementById("segmented");
+const tokenWrap = document.getElementById("tokenWrap");
+const tokenInput = document.getElementById("token");
+const newSessionBtn = document.getElementById("newSession");
+
+let sessionId = newSessionId();
+let currentRole = "customer";
+
+function newSessionId() {
+  return crypto.randomUUID ? crypto.randomUUID() :
+    "web-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+/* ---------- Role toggle ---------- */
+segmented.querySelectorAll("button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    currentRole = btn.dataset.role;
+    segmented.classList.toggle("receptionist", currentRole === "receptionist");
+    segmented.querySelectorAll("button").forEach(b =>
+      b.classList.toggle("active", b === btn));
+    tokenWrap.classList.toggle("open", currentRole === "receptionist");
+    // Session and chat intentionally kept — role switch mid-conversation
+    // is a demo feature (receptionist inspects the same chat's bookings).
+  });
+});
+
+/* ---------- New session ---------- */
+newSessionBtn.addEventListener("click", () => {
+  sessionId = newSessionId();
+  chat.innerHTML = "";
+  resetPanel();
+  input.focus();
+});
+
+/* ---------- Chat rendering ---------- */
+function scrollIfNearBottom() {
+  const dist = chat.scrollHeight - chat.scrollTop - chat.clientHeight;
+  if (dist < 120) chat.scrollTo({ top: chat.scrollHeight, behavior: "smooth" });
+}
+
+function addUserBubble(text) {
+  const row = document.createElement("div");
+  row.className = "row user";
+  const b = document.createElement("div");
+  b.className = "bubble user";
+  b.textContent = text;
+  row.appendChild(b);
+  chat.appendChild(row);
+  scrollIfNearBottom();
+}
+
+function addBotBubble() {
+  const row = document.createElement("div");
+  row.className = "row";
+  const av = document.createElement("div");
+  av.className = "avatar";
+  av.textContent = "ĐN";
+  const b = document.createElement("div");
+  b.className = "bubble bot";
+  row.appendChild(av);
+  row.appendChild(b);
+  chat.appendChild(row);
+  scrollIfNearBottom();
+  return b;
+}
+
+function addSystemBubble(text) {
+  const b = document.createElement("div");
+  b.className = "bubble system";
+  b.textContent = text;
+  chat.appendChild(b);
+  scrollIfNearBottom();
+}
+
+function addTypingBubble() {
+  const row = document.createElement("div");
+  row.className = "row";
+  row.id = "typingRow";
+  const av = document.createElement("div");
+  av.className = "avatar";
+  av.textContent = "ĐN";
+  const b = document.createElement("div");
+  b.className = "bubble bot";
+  b.innerHTML = '<span class="dots"><span></span><span></span><span></span></span>';
+  row.appendChild(av);
+  row.appendChild(b);
+  chat.appendChild(row);
+  scrollIfNearBottom();
+  return row;
+}
+
+function removeTyping() {
+  const t = document.getElementById("typingRow");
+  if (t) t.remove();
+}
+
+/* ---------- Pipeline trace ---------- */
+let pipeEl = null;
+let summaryEl = null;
+let lastLlmNode = null;
+let evQueue = [];
+let evPump = false;
+
+const EMPTY_PANEL =
+  '<div class="panel-empty">Hỏi một câu để xem luồng dữ liệu chạy qua từng node tại đây.</div>';
+
+function resetPanel() {
+  panelBody.innerHTML = EMPTY_PANEL;
+  pipeEl = null;
+  summaryEl = null;
+  lastLlmNode = null;
+  evQueue = [];
+}
+
+function ensurePipe() {
+  if (pipeEl) return;
+  panelBody.innerHTML = '<div id="pipe"></div><div id="summary"></div>';
+  pipeEl = document.getElementById("pipe");
+  summaryEl = document.getElementById("summary");
+}
+
+function scrollPanel() {
+  const panel = document.getElementById("panel");
+  panel.scrollTop = panel.scrollHeight;
+}
+
+function pipeNode(title) {
+  ensurePipe();
+  const el = document.createElement("div");
+  el.className = "pipe-node";
+  el.innerHTML =
+    '<div class="pn-head"><span class="pn-dot"></span>' +
+    `<span class="pn-title">${escapeHtml(title)}</span>` +
+    '<span class="pn-tag">chờ</span></div>' +
+    '<div class="pn-detail" style="display:none"></div>';
+  pipeEl.appendChild(el);
+  scrollPanel();
+  return el;
+}
+
+const TAGS = { pending: "chờ", active: "đang chạy…", done: "xong", error: "lỗi" };
+
+function setNode(el, status, detail) {
+  el.className = "pipe-node st-" + status;
+  el.querySelector(".pn-tag").textContent = TAGS[status] || status;
+  if (detail !== undefined) {
+    const d = el.querySelector(".pn-detail");
+    d.style.display = detail ? "block" : "none";
+    d.textContent = detail || "";
+  }
+  scrollPanel();
+}
+
+function clip(s, n = 300) {
+  s = String(s || "");
+  return s.length > n ? s.slice(0, n) + "…" : s;
+}
+
+function handleEvent(ev) {
+  switch (ev.type) {
+    case "permission": {
+      const el = pipeNode("PermissionCard");
+      setNode(el, "done",
+        `role: ${ev.role}\nstores: ${(ev.stores || []).join(", ")}\n` +
+        `tools (${(ev.tools || []).length}): ${(ev.tools || []).join(", ")}`);
+      break;
+    }
+    case "llm_round": {
+      if (lastLlmNode) setNode(lastLlmNode, "done");
+      const names = ev.tool_calls || [];
+      const el = pipeNode(`LLM Router · round ${ev.round + 1}`);
+      if (!names.length) {
+        setNode(el, "done", "Không gọi tool → trả lời trực tiếp");
+        lastLlmNode = null;
+      } else {
+        setNode(el, "active", `tool_calls: ${names.join(", ")}`);
+        lastLlmNode = el;
+      }
+      break;
+    }
+    case "validate": {
+      const el = pipeNode(`Validate · ${ev.name}`);
+      let d = `args: ${JSON.stringify(ev.args)}`;
+      if (!ev.ok) d += `\nlỗi: ${ev.error}`;
+      setNode(el, ev.ok ? "done" : "error", d);
+      break;
+    }
+    case "tool_run": {
+      const el = pipeNode(`run_tool · ${ev.name}`);
+      setNode(el, ev.ok ? "done" : "error", clip(ev.preview));
+      break;
+    }
+    case "tool_message": {
+      const el = pipeNode(`ToolMessage → LLM · ${ev.name}`);
+      setNode(el, ev.ok ? "done" : "error",
+        clip(ev.preview) + "\n→ append vào messages, LLM đọc lại ở round sau");
+      break;
+    }
+    case "answer": {
+      removeTyping();
+      if (lastLlmNode) { setNode(lastLlmNode, "done"); lastLlmNode = null; }
+      const bubble = addBotBubble();
+      bubble.textContent = ev.answer || "(không có câu trả lời)";
+      if (ev.cached) {
+        const tag = document.createElement("span");
+        tag.className = "cache-tag";
+        tag.textContent = "Trả lời từ cache";
+        bubble.appendChild(tag);
+      }
+      updatePanel(ev);
+      break;
+    }
+    case "error": {
+      if (lastLlmNode) { setNode(lastLlmNode, "error"); lastLlmNode = null; }
+      removeTyping();
+      addSystemBubble(friendlyError(503));
+      break;
+    }
+    case "done":
+      break;
+  }
+}
+
+function queueEvent(ev) {
+  evQueue.push(ev);
+  if (evPump) return;
+  evPump = true;
+  (function pump() {
+    const ev = evQueue.shift();
+    if (!ev) { evPump = false; return; }
+    handleEvent(ev);
+    // Burst nhỏ giữa các bước tool để mắt kịp theo; answer/error/done
+    // thì xử lý ngay không delay.
+    const instant = ["answer", "error", "done"].includes(ev.type);
+    setTimeout(pump, instant ? 0 : 180);
+  })();
+}
+
+/* ---------- Backend panel ---------- */
+function updatePanel(data) {
+  const tools = (data && data.tool_used) || [];
+  const cites = (data && data.citations) || [];
+  const cached = !!(data && data.cached);
+
+  let html = '<div class="panel-updated">';
+
+  html += '<div class="panel-section"><div class="panel-label">Tool đã dùng</div>';
+  if (tools.length) {
+    tools.forEach(t => { html += `<span class="tool-badge">${escapeHtml(t)}</span>`; });
+  } else {
+    html += '<span style="color:var(--muted);font-size:13px">Không gọi tool</span>';
+  }
+  html += '</div>';
+
+  html += '<div class="panel-section"><div class="panel-label">Trích nguồn</div>';
+  if (cites.length) {
+    cites.slice(0, 6).forEach(c => {
+      const src = c.source || "?";
+      const page = c.page != null ? ` · tr. ${c.page}` : "";
+      const excerpt = (c.content || "").replace(/\s+/g, " ").trim();
+      html += `<div class="cite-item">
+        <span class="cite-src">${escapeHtml(src)}</span><span class="cite-page">${escapeHtml(page)}</span>
+        <div class="cite-excerpt">${escapeHtml(excerpt)}</div>
+      </div>`;
+    });
+  } else {
+    html += '<span style="color:var(--muted);font-size:13px">Không có trích nguồn cho lượt này</span>';
+  }
+  html += '</div>';
+
+  html += '<div class="panel-section"><div class="panel-label">Trả lời từ cache</div>';
+  html += cached
+    ? '<span class="cache-tag">cache</span>'
+    : '<span style="color:var(--muted);font-size:13px">Không (trả lời mới)</span>';
+  html += '</div>';
+
+  html += '</div>';
+  if (summaryEl) {
+    summaryEl.innerHTML = html;
+  } else {
+    panelBody.innerHTML = html;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+/* ---------- Send ---------- */
+function friendlyError(status) {
+  if (status === 401) return "Token lễ tân không đúng.";
+  if (status === 403) return "Vai trò hiện tại không có quyền cho yêu cầu này.";
+  if (status === 422) return "Câu hỏi chưa hợp lệ, thử diễn đạt lại.";
+  if (status === 503) return "Hệ thống đang bận, thử lại sau ít phút.";
+  return "Hệ thống đang bận, thử lại sau ít phút.";
+}
+
+async function ask() {
+  const q = input.value.trim();
+  if (!q) return;
+
+  addUserBubble(q);
+  input.value = "";
+  sendBtn.disabled = true;
+  const typingRow = addTypingBubble();
+
+  const headers = { "Content-Type": "application/json" };
+  if (currentRole === "receptionist" && tokenInput.value) {
+    headers["X-Token"] = tokenInput.value;
+  }
+
+  try {
+    const res = await fetch("/ask/stream", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ question: q, session_id: sessionId }),
+    });
+
+    if (!res.ok) {
+      removeTyping();
+      const data = await res.json().catch(() => ({}));
+      addSystemBubble(friendlyError(res.status));
+      input.value = q;  // keep what was typed on error
+      return;
+    }
+
+    resetPanel();
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        for (const line of chunk.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          try {
+            queueEvent(JSON.parse(line.slice(5).trim()));
+          } catch (e) { /* skip malformed event */ }
+        }
+      }
+    }
+    // Stream đóng mà chưa thấy answer (vd. server ngắt giữa chừng)
+    if (lastLlmNode) { setNode(lastLlmNode, "error"); lastLlmNode = null; }
+  } catch (e) {
+    removeTyping();
+    addSystemBubble(friendlyError(0));
+    input.value = q;
+  } finally {
+    sendBtn.disabled = false;
+    scrollIfNearBottom();
+    input.focus();
+  }
+}
+
+sendBtn.addEventListener("click", ask);
+input.addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
+
+addBotBubble().textContent =
+  "Xin chào! Mình là trợ lý Nha Khoa Đông Nam. Hỏi mình về dịch vụ, giá cả hoặc đặt lịch nhé.";
+</script>
+</body>
+</html>

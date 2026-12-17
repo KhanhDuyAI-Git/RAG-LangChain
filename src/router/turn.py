@@ -27,7 +27,12 @@ def run_turn(
     question: str,
     history: list[dict],
     card: PermissionCard,
+    on_event=None,
 ) -> dict:
+
+    def emit(event: dict) -> None:
+        if on_event:
+            on_event(event)
 
     
     tools, _ = build_tools(card)
@@ -72,6 +77,11 @@ def run_turn(
     for round_no in range(MAX_TOOL_ROUNDS):
         response = llm_with_tool.invoke(messages)
         print(f"[debug] round={round_no} tool_calls={response.tool_calls}")
+        emit({
+            "type": "llm_round",
+            "round": round_no,
+            "tool_calls": [tc["name"] for tc in response.tool_calls],
+        })
 
         if not response.tool_calls:
             return {"answer": response.content, "citations": citations, "tool_used": tool_used}
@@ -88,7 +98,15 @@ def run_turn(
                     print(f"[debug] BLOCKED invented IDs: {err}")
 
             print(f"[debug] tool={proposal_tool['name']} args={proposal_tool['args']} valid={ok} err={err}")
+            emit({
+                "type": "validate",
+                "name": proposal_tool["name"],
+                "args": proposal_tool["args"],
+                "ok": ok,
+                "error": err,
+            })
 
+            run_ok = ok
             if ok:
                 tool_used.append(proposal_tool["name"])
                 try:
@@ -101,6 +119,7 @@ def run_turn(
                 except Exception as e:
                     # A crashing tool must not take down the turn — feed
                     # the error back so the model can recover or report it.
+                    run_ok = False
                     print(f"[debug] tool exception: {type(e).__name__}: {e}")
                     result_content = json.dumps(
                         {"status": "error", "reason": f"{type(e).__name__}: {e}"},
@@ -110,6 +129,9 @@ def run_turn(
                 result_content = json.dumps({"error": err})
             preview = result_content if len(result_content) <= 500 else result_content[:500] + "…"
             print(f"[debug] tool result: {preview}")
+            if ok:
+                emit({"type": "tool_run", "name": proposal_tool["name"], "ok": run_ok, "preview": preview})
+            emit({"type": "tool_message", "name": proposal_tool["name"], "ok": ok and run_ok, "preview": preview})
             known_ids |= extract_ids(result_content)
 
             messages.append(ToolMessage(content=result_content, tool_call_id=proposal_tool["id"]))

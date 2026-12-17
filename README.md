@@ -8,7 +8,7 @@ backend, with role-based permissions (customer vs receptionist).
 ## Architecture
 
 ```
-POST /ask
+POST /ask            (or /ask/stream — same turn over SSE)
    │
    ├─ X-Token header → PermissionCard (role: customer | receptionist)
    │     customer:     5 tools, user_store only
@@ -35,7 +35,8 @@ validation → ID provenance guard → per-tool business rules →
 
 ```
 src/
-  api/          FastAPI app, permission card, request/response schemas
+  api/          FastAPI app, permission card, request/response schemas,
+                static/chat.html — web chat UI with live pipeline trace
   router/       turn loop, system prompts, tool schemas, validators
   tools/        9 tool functions (service lookup, availability,
                 booking, appointment management, vector_search)
@@ -81,6 +82,9 @@ The Chroma store lives in `chroma_db/` (rebuild via
 set PYTHONPATH=src
 uvicorn api.app:app --reload     # http://localhost:8000
 
+# Web chat UI (customer/receptionist toggle + live data-flow trace)
+# → http://localhost:8000/chat
+
 # Interactive chat (receptionist by default)
 python src/router/turn.py
 ```
@@ -90,6 +94,8 @@ python src/router/turn.py
 | Method | Path     | Description |
 |--------|----------|-------------|
 | POST   | `/ask`   | `{question, session_id}` → `{answer, citations, cached}` |
+| POST   | `/ask/stream` | Same turn as `/ask`, streamed as SSE trace events (`permission`, `llm_round`, `validate`, `tool_run`, `tool_message`, `answer`) — powers the pipeline visualization in `/chat` |
+| GET    | `/chat`  | Web chat UI (no build step, single static HTML file) |
 | GET    | `/health`| liveness |
 | GET    | `/ready` | checks docs + Redis + LLM config |
 

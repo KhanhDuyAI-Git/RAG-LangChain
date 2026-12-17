@@ -3,12 +3,15 @@
 
 """FastAPI application exposing the clinic RAG endpoints."""
 
+import json
+import queue
+import threading
 from enum import Enum
 
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from redis import Redis
 
 from api.deps import PermissionCard, get_permission_card
@@ -59,6 +62,51 @@ def ask(
         cached=False,
         tool_used=result.get("tool_used", []),
     )
+
+
+@app.post("/ask/stream")
+def ask_stream(
+    request: AskRequest,
+    card: PermissionCard = Depends(get_permission_card),
+) -> StreamingResponse:
+    """Same turn as /ask but emits trace events over Server-Sent Events.
+
+    run_turn is synchronous, so it runs in a worker thread that pushes
+    events into a queue; the SSE generator drains the queue. Event types:
+    permission, llm_round, validate, tool_run, tool_message, answer, done,
+    error.
+    """
+    history = get_session_history(request.session_id)
+    events: queue.Queue = queue.Queue()
+
+    def worker() -> None:
+        try:
+            events.put({
+                "type": "permission",
+                "role": card.role.value,
+                "stores": card.stores,
+                "tools": card.tools,
+            })
+            result = run_turn(request.question, history, card, on_event=events.put)
+            append_message_session(request.session_id, request.question, result["answer"])
+            events.put({"type": "answer", **result})
+        except Exception as e:
+            print(f"ask_stream failed: {e}")
+            events.put({"type": "error", "detail": "LLM service unavailable"})
+        finally:
+            events.put({"type": "__eof__"})
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def gen():
+        while True:
+            event = events.get()
+            if event["type"] == "__eof__":
+                yield "data: {\"type\": \"done\"}\n\n"
+                break
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
 
 
 @app.get("/ready")
