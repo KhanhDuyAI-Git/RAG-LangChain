@@ -1,126 +1,275 @@
-# RAG Clinic — Dental Clinic RAG + Tool-Calling Chatbot
+# RAG Clinic — Vietnamese Dental Clinic Assistant
 
-A Vietnamese-language dental clinic assistant: retrieval-augmented
-generation over clinic documents plus a tool-calling agent that can
-book, confirm, reschedule, and cancel appointments against a SQLite
-backend, with role-based permissions (customer vs receptionist).
+A Vietnamese-language dental clinic assistant built as a **tool-calling
+agent** (not a plain RAG pipeline): a LangChain `ChatOpenAI` loop proposes
+tool calls, deterministic code validates and executes them against a
+SQLite backend and a Chroma vector store, and the model writes the final
+answer. It handles service prices, appointment booking with a
+pending→confirm safety flow, and policy/procedure questions over clinic
+documents — with role-based permissions (customer vs receptionist),
+Redis session memory, an SSE pipeline-trace UI, and a RAGAS evaluation
+harness.
+
+> All clinic data (patients, appointments, services, doctors) and the
+> system prompts are **synthetic / Vietnamese** — this is a portfolio
+> project, not a production system.
+
+## Demo
+
+![Live demo: policy Q&A then a full booking flow — the right panel
+shows each pipeline stage (LLM round → validate → run_tool →
+ToolMessage) lighting up over SSE as the agent works](docs/images/demo.gif)
+
+## Features
+
+- **Tool-calling agent loop** — max 5 rounds (`MAX_TOOL_ROUNDS`), each
+  proposal validated then executed; results fed back as `ToolMessage`s;
+  bounded fallback to a plain-text answer when rounds run out.
+- **9 permission-scoped tools** — service lookup/resolution, availability
+  check, appointment booking/lookup/confirm/cancel/reschedule, and
+  `vector_search` over clinic documents. Customers get 5 tools; the
+  receptionist token unlocks all 9 plus a private document store.
+- **Live SQL branch for transactional data** — prices, durations, doctor
+  schedules, and bookings always come from SQLite, never from embeddings.
+- **Document branch for policies/procedures** — `vector_search` runs
+  LLM-generated query variants through BM25 + Chroma vector search,
+  fused with Reciprocal Rank Fusion and reranked by Cohere
+  (`rerank-multilingual-v3.0`).
+- **Layered defenses** — permission card → JSON-Schema argument
+  validation → ID-provenance guard (IDs must come from tool results or
+  the user, never invented) → per-tool business rules → bookings stay
+  `pending` until a receptionist confirms.
+- **Session memory** — Redis-backed, last 10 messages, 2 h TTL,
+  degrades gracefully to stateless when Redis is down.
+- **Trace UI** — `GET /chat` renders the pipeline live over SSE
+  (`POST /ask/stream`): permission card, each LLM round, validation,
+  tool execution, and `ToolMessage` results light up node by node.
+- **PDF ingestion pipeline** — page classification (digital/scan/form),
+  OCR for scanned pages, quality gates, and PII tokenization
+  (Presidio + reversible mapping) for private documents.
+- **RAGAS evaluation** — golden QA dataset + 6-metric scoring harness
+  (see [Evaluation](#evaluation)).
 
 ## Architecture
 
 ```
-POST /ask            (or /ask/stream — same turn over SSE)
-   │
-   ├─ X-Token header → PermissionCard (role: customer | receptionist)
+Browser ── /chat (static UI) ── POST /ask/stream (SSE)
+                                  │
+API (FastAPI)                     ▼
+   ├─ X-Token header → PermissionCard (customer | receptionist)
    │     customer:     5 tools, user_store only
    │     receptionist: 9 tools, user_store + receptionist_store
-   │
    ├─ get_session_history(session_id)  ← Redis (10 msgs, 2h TTL)
-   │
    └─ run_turn(question, history, card)
          SystemMessage(role prompt) + history + HumanMessage
          LOOP (max 5 rounds):
            LLM proposes tool_calls
-             → validate_proposal_tool   (schema check)
+             → validate_proposal_tool   (name + JSON-Schema args)
              → validate_id_provenance   (IDs must exist in context)
-             → execute tool (SQLite / Chroma)
+             → execute tool:
+                 ├─ SQLite tools → data/public/sql/clinic.db
+                 └─ vector_search → Chroma (BM25 + vector → RRF → Cohere rerank)
              → ToolMessage appended (result or error)
          → final AIMessage = answer + citations
 ```
 
-**Defense layers:** permission card (tool visibility) → schema
-validation → ID provenance guard → per-tool business rules →
-`pending` status + receptionist confirmation for writes.
+**Design decisions (from the code):**
+
+- **SQL for prices/availability, vectors for prose.** Service prices and
+  schedules are live transactional data — embeddings would serve stale
+  numbers. `lookup_service` even resolves names through the vector index
+  but joins back to SQLite for the authoritative price/duration.
+- **bge-m3 via Ollama** for embeddings: multilingual model chosen for
+  Vietnamese text, run locally to keep ingestion cheap.
+- **Fusion + rerank**: BM25 covers exact terms (service codes, policies),
+  vector search covers paraphrases; RRF merges ranks without score
+  calibration, and the Cohere cross-encoder keeps only the top
+  `RERANK_TOP_N` chunks for the prompt — a cost/precision trade-off.
+- **ID provenance guard**: the model may copy IDs (`DV_*`, `APT-*`,
+  `PAT-*`) from tool results or user text but must never invent them —
+  violations are fed back as errors so the model can look the real ID up.
+- **Pending-then-confirm writes**: every booking inserts
+  `status='pending'`; confirmation is a separate receptionist-only tool
+  call, so a hallucinated or premature "confirmed" cannot happen.
+- **PII is opt-in by source**: only the `private` ingest source runs the
+  Presidio detection → validation → context → policy → reversible-token
+  pipeline; public/internal documents skip it.
+
+## Screenshots
+
+Placeholder — capture these once the app is running:
+
+| File | What to capture |
+|------|-----------------|
+| `docs/images/chat.png` | `/chat` with a policy question: answer + citations/tools panel |
+| `docs/images/trace-mid.png` | Pipeline mid-flight: `LLM Router` node pulsing while the agent waits on the model |
+| `docs/images/trace-booking.png` | Full booking trace after completion: `resolve_service` → `check_availability` → `book_appointment` → `ToolMessage` nodes all green |
+| `docs/images/receptionist.png` | Same UI in receptionist mode showing the extra tools |
+
+## Quickstart
+
+### Prerequisites
+
+- Python 3.11+, Redis, and **Ollama** running locally with `bge-m3`
+  pulled (`ollama pull bge-m3`)
+- An OpenAI API key (agent LLM, default `gpt-4o`)
+- A Cohere API key — required for the reranker used by `vector_search`
+  and eval (document questions will fail without it)
+- Optional: `LLAMA_CLOUD_API_KEY` only if you want the paid
+  LlamaParse fallback tier in PDF ingestion
+
+### Setup
+
+```bash
+# Windows
+git clone <repo-url> && cd rag-clinic
+py -3.11 -m venv venv
+venv\Scripts\activate
+
+# macOS / Linux
+python3.11 -m venv venv
+source venv/bin/activate
+```
+
+```bash
+pip install -r requirements.txt
+pip install -e .            # editable install → `api`, `router`, ... importable
+copy .env.example .env      # Windows — then fill in real values
+# cp .env.example .env      # macOS/Linux
+```
+
+`.env` minimum: `OPENAI_API_KEY`, `OLLAMA_BASE_URL`, `EMBEDDINGS_MODEL`,
+`LLM_MODEL`, `CHUNK_SIZE`, `CHUNK_OVERLAP`, `TOP_K`, `TEMPERATURE`,
+`REDIS_URL`, `RECEPTIONIST_TOKEN`. See the table below.
+
+### Database + indexes (one-time)
+
+The SQLite DB and Chroma store are **gitignored** — build them locally:
+
+```bash
+# SQLite schema + synthetic seed data (order matters: services first)
+python data/public/sql/init_services.py
+python data/public/sql/init_doctors.py
+python data/public/sql/init_appointments.py
+
+# Service-catalog vector index (used by lookup_service recall mode)
+set PYTHONPATH=src            # Windows — not needed after `pip install -e .`
+python scripts/build_service_index.py
+```
+
+Full document ingestion (clinic policies → Chroma `user_store` /
+`receptionist_store`) additionally needs source PDFs under
+`data/public/exports/` (not in the repo) and runs via
+`python src/ingestion/dispatcher_pdf.py --source public`.
+
+### Run
+
+```bash
+uvicorn api.app:app --reload     # API + UI → http://localhost:8000/chat
+python src/router/turn.py        # optional: terminal REPL chat
+```
+
+### Docker (app + Redis only)
+
+Ollama stays a **host** dependency — point the container at it:
+
+```bash
+docker compose up --build
+# .env must set:  OLLAMA_BASE_URL=http://host.docker.internal:11434
+# and mount or pre-build data/public/sql/clinic.db + chroma_db/
+```
+
+See `docker-compose.yml` for the volume/env wiring.
+
+## Environment variables
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| `OPENAI_API_KEY` | yes | — | Agent LLM + RAGAS judge |
+| `OLLAMA_BASE_URL` | yes | — | Ollama endpoint for embeddings |
+| `EMBEDDINGS_MODEL` | yes | — | e.g. `bge-m3` |
+| `LLM_MODEL` | yes | — | e.g. `gpt-4o` |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | yes* | — | *read by config but currently unused — chunker hardcodes 400/50 |
+| `TOP_K` | no | `5` | service-catalog recall in `lookup_service` |
+| `RETRIEVE_K` | no | `12` | BM25/vector candidate pool before fusion |
+| `RERANK_TOP_N` | no | `5` | chunks kept after Cohere rerank |
+| `TEMPERATURE` | yes | — | LLM sampling temperature |
+| `REDIS_URL` | yes | — | session memory (e.g. `redis://localhost:6379/0`) |
+| `RECEPTIONIST_TOKEN` | yes | — | shared secret enabling the receptionist card |
+| `CHROMA_PERSIST_DIR` | no | `chroma_db` | Chroma persistence dir |
+| `MEDIUM_LLM_MODEL` | eval only | — | cheaper model for golden-set generation |
+| `COHERE_API_KEY` | for docs/eval | — | reranker + eval embeddings path |
+| `LLAMA_CLOUD_API_KEY` | optional | — | paid PDF-parse fallback tier |
+
+## Evaluation
+
+```bash
+# 1) generate golden QA pairs from ingested chunks (needs MEDIUM_LLM_MODEL)
+python src/eval/generate_qa.py
+
+# 2) run retrieval + RAGAS scoring → src/golden_dataset/ragas_evaluation_report.csv
+python src/golden_dataset/run_eval.py
+```
+
+Real run (2026-12-15, `gpt-4o` judge, `text-embedding-3-small` judge
+embeddings, n=23 questions — small sample, treat as directional):
+
+| Metric | Mean |
+|--------|------|
+| Faithfulness | 1.000 |
+| Context recall | 1.000 |
+| Context precision | 0.998 |
+| Context relevance | 0.978 |
+| Answer correctness | 0.918 |
+| Answer relevancy | 0.857 |
+
+The golden datasets (`clinic_qa.jsonl`, `clinic_RAG.jsonl`, report CSV)
+are gitignored — they are regenerated locally, not shipped.
+
+## Tests
+
+```bash
+# Offline unit tests (no network/LLM/Redis/Ollama needed)
+pytest
+
+# Live end-to-end checks (need server + full env running)
+python scripts/test_api_fullflow.py     # 9-case API checklist
+python scripts/test_chat_scenarios.py   # multi-turn customer scenarios
+python scripts/test_id_guard.py         # ID-hallucination stress suite
+```
+
+CI (`.github/workflows/ci.yml`) runs only the offline `pytest` suite.
 
 ## Project layout
 
 ```
 src/
-  api/          FastAPI app, permission card, request/response schemas,
-                static/chat.html — web chat UI with live pipeline trace
-  router/       turn loop, system prompts, tool schemas, validators
-  tools/        9 tool functions (service lookup, availability,
-                booking, appointment management, vector_search)
-  session_memory/  Redis-backed chat history
-  pipeline/     retrieval chain (fusion search + rerank + generate)
-  ingestion/    document ingest pipeline (PDF/DOCX/XLSX → chunks)
-  golden_dataset/  eval questions + RAGAS scoring
-scripts/        data generation, ingest, and test scripts
-data/public/sql/clinic.db   SQLite DB (patients, appointments, services, doctors)
-chroma_db/      Chroma vector store (persisted locally)
+  api/            FastAPI app, permission card, schemas, chat UI (static/)
+  router/         agent loop, system prompts, tool schemas, validators
+  tools/          9 tool functions (SQLite + Chroma backed)
+  session_memory/ Redis chat history (10 msgs, 2h TTL)
+  pipeline/       hybrid retriever (BM25+vector→RRF), Cohere reranker
+  ingestion/      PDF ingest pipeline (parse→classify→OCR→PII→chunks)
+  eval/           golden-dataset QA generation
+  golden_dataset/ RAGAS eval runner (datasets are local-only)
+scripts/          index builder + live e2e test scripts
+data/public/sql/  SQLite schema + synthetic seed scripts (clinic.db local-only)
 ```
 
-## Prerequisites
+## Known limitations
 
-- Python 3.11+ and a virtualenv
-- Redis running locally
-- Ollama running locally (embeddings: `bge-m3`) — needed by
-  `lookup_service` recall and `vector_search`
-- OpenAI API key (LLM: `gpt-4o`)
-
-## Setup
-
-```bash
-python -m venv venv
-venv\Scripts\activate          # Windows
-pip install -r requirements.txt
-
-copy .env.example .env         # then fill in real values
-```
-
-`.env` needs at minimum: `OPENAI_API_KEY`, `OLLAMA_BASE_URL`,
-`EMBEDDINGS_MODEL`, `LLM_MODEL`, `CHUNK_SIZE`, `CHUNK_OVERLAP`,
-`TOP_K`, `TEMPERATURE`, `REDIS_URL`, `RECEPTIONIST_TOKEN`.
-
-The SQLite DB ships in the repo at `data/public/sql/clinic.db`.
-The Chroma store lives in `chroma_db/` (rebuild via
-`scripts/build_service_index.py` if missing).
-
-## Run
-
-```bash
-# API server
-set PYTHONPATH=src
-uvicorn api.app:app --reload     # http://localhost:8000
-
-# Web chat UI (customer/receptionist toggle + live data-flow trace)
-# → http://localhost:8000/chat
-
-# Interactive chat (receptionist by default)
-python src/router/turn.py
-```
-
-### Endpoints
-
-| Method | Path     | Description |
-|--------|----------|-------------|
-| POST   | `/ask`   | `{question, session_id}` → `{answer, citations, cached}` |
-| POST   | `/ask/stream` | Same turn as `/ask`, streamed as SSE trace events (`permission`, `llm_round`, `validate`, `tool_run`, `tool_message`, `answer`) — powers the pipeline visualization in `/chat` |
-| GET    | `/chat`  | Web chat UI (no build step, single static HTML file) |
-| GET    | `/health`| liveness |
-| GET    | `/ready` | checks docs + Redis + LLM config |
-
-### Roles
-
-Send header `X-Token: <RECEPTIONIST_TOKEN>` for the receptionist card
-(all 9 tools + private store). No token → customer card (5 tools,
-public store only). Any other token → `401`.
-
-## Tests
-
-```bash
-# End-to-end API checklist (9 cases, needs server running)
-python scripts/test_api_fullflow.py
-
-# Tool-calling stress suite (ID hallucination, disambiguation)
-python scripts/test_id_guard.py
-
-# Multi-turn customer scenarios
-python scripts/test_chat_scenarios.py
-```
-
-## Notes
-
-- All bookings are inserted as `status='pending'`; a receptionist
-  must `confirm_appointment` before the slot is really booked.
-- `vector_search` is for policies/procedures; service prices always
-  come from `lookup_service`/`resolve_service` (live SQL data).
+- **Dead/unused code present**: `pipeline/service.py` + `pipeline/cache.py`
+  (an answer-cache layer that is not wired into the API — `cached` in the
+  response is always `false`), `retriever.generate_hyde_doc` /
+  `decompose_query`, `ingestion/loader.py`, `ingestion/build_store.py`
+  (broken import), and the table→SQL-catalog routing modules
+  (`table_routing.py`, `table_route_exec.py`) which are not called by the
+  live ingest path.
+- `CHUNK_SIZE`/`CHUNK_OVERLAP` env vars are read but unused (chunker
+  hardcodes 400/50).
+- Eval is a **single small run** (n=23) on locally generated data —
+  directional, not a benchmark.
+- `clinic.db` and `chroma_db/` are gitignored; a fresh clone needs the
+  init + index steps above before doc questions work.
+- No authentication beyond the shared receptionist token; no rate
+  limiting; single-worker assumptions in the booking race guard.

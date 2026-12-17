@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-clinic"
+version = "0.1.0"
+description = "Vietnamese dental clinic RAG + tool-calling chatbot (FastAPI, LangChain, Chroma, Redis)"
+requires-python = ">=3.11"
+# Runtime dependencies live in requirements.txt — this file only maps
+# the src/ layout so `pip install -e .` replaces PYTHONPATH=src.
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
