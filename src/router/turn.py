@@ -75,7 +75,18 @@ def run_turn(
         known_ids.update(extract_ids(content))
 
     for round_no in range(MAX_TOOL_ROUNDS):
-        response = llm_with_tool.invoke(messages)
+        # Stream instead of invoke so content tokens can be forwarded
+        # to the SSE trace UI as they arrive. Rounds that end in tool
+        # calls carry no content, so llm_token events only fire for the
+        # final answer round in practice.
+        chunks = []
+        for chunk in llm_with_tool.stream(messages):
+            if isinstance(chunk.content, str) and chunk.content:
+                emit({"type": "llm_token", "round": round_no, "text": chunk.content})
+            chunks.append(chunk)
+        response = chunks[0] if chunks else AIMessage(content="")
+        for extra in chunks[1:]:
+            response = response + extra
         print(f"[debug] round={round_no} tool_calls={response.tool_calls}")
         emit({
             "type": "llm_round",
