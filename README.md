@@ -14,6 +14,12 @@ harness.
 > system prompts are **synthetic / Vietnamese** — this is a portfolio
 > project, not a production system.
 
+## Demo
+
+![Live demo: policy Q&A then a full booking flow — the right panel
+shows each pipeline stage (LLM round → validate → run_tool →
+ToolMessage) lighting up over SSE as the agent works](docs/images/demo.gif)
+
 ## Features
 
 - **Tool-calling agent loop** — max 5 rounds (`MAX_TOOL_ROUNDS`), each
