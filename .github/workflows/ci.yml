@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: [main, cleanup/portfolio-ready]
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e . --no-deps
+          pip install pytest
+
+      - name: Run offline unit tests
+        run: pytest -q
+        env:
+          # conftest.py supplies dummy values; these are belt-and-braces
+          # so Settings can be constructed even if conftest ordering changes.
+          OPENAI_API_KEY: test-key
+          OLLAMA_BASE_URL: http://localhost:11434
+          EMBEDDINGS_MODEL: bge-m3
+          LLM_MODEL: test-model
+          MEDIUM_LLM_MODEL: test-model
+          CHUNK_SIZE: "512"
+          CHUNK_OVERLAP: "20"
+          TEMPERATURE: "0.2"
+          REDIS_URL: redis://localhost:6379/0
+          RECEPTIONIST_TOKEN: test-token
+          COHERE_API_KEY: test-key
+          CHROMA_PERSIST_DIR: chroma_db
