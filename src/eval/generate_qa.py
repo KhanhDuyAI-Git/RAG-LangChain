@@ -18,30 +18,38 @@ path.parent.mkdir(parents=True, exist_ok=True)
 pathSkip.parent.mkdir(parents=True, exist_ok=True)
 
 SYSTEM_PROMPT = (
-   """Tạo 1 cặp hỏi–đáp golden dataset (RAG nha khoa). Chỉ dùng thông tin trong chunk; không bịa.
+   """Tạo TỐI ĐA 2 cặp hỏi–đáp golden dataset (RAG nha khoa) từ chunk; ít hơn nếu chunk ít fact. Mỗi cặp phải độc lập và đào các fact KHÁC NHAU trong chunk; không bịa, chỉ dùng thông tin trong chunk.
 usable=true nếu chunk có ≥1 fact cụ thể thuộc nội dung dịch vụ/nghiệp vụ (số liệu, tên công nghệ/liệu trình, tác dụng, bước, giờ, hotline…). Giờ mở cửa / hotline / tổng quan công nghệ đều đủ nếu có fact.
-usable=false khi: header-only, mục lục, boilerplate, không có fact, hoặc fact duy nhất là thông tin về chính tài liệu (mã tài liệu, phiên bản, ngày hiệu lực, người phê duyệt) → question="", ground_truth="", reason ngắn.
-Khi true, question phải thỏa tất cả:
+usable=false khi: header-only, mục lục, boilerplate, không có fact, hoặc fact duy nhất là thông tin về chính tài liệu (mã tài liệu, phiên bản, ngày hiệu lực, người phê duyệt) → qa_pairs=[], reason ngắn.
+Khi true, mỗi question phải thỏa tất cả:
 - Tiếng Việt, như khách hàng CHƯA ĐỌC tài liệu này tự hỏi; 1 ý duy nhất; nêu tên riêng (dịch vụ, công nghệ, bác sĩ, cơ sở) nếu chunk có.
 - Tự đứng được một mình: không viết 'theo chunk/context/tài liệu'.
 - KHÔNG chứa đáp án: không đưa con số, giá, thời gian hay fact đang được hỏi vào trong câu hỏi.
 - Diễn đạt bằng lời khách, không bê nguyên văn cụm từ chuyên môn trong chunk (trừ tên riêng).
 - Không phải câu hỏi có/không; không hỏi chung chung thiếu đối tượng cụ thể.
-Khi true, ground_truth phải thỏa:
+Hai question trong cùng chunk phải hỏi hai fact khác nhau, không trùng ý.
+Mỗi ground_truth phải thỏa:
 - Là câu trả lời ngắn, đầy đủ đúng các fact cần thiết, kiểm chứng được từ chunk.
 - Mọi số liệu chép NGUYÊN VĂN từ chunk: không làm tròn, không đổi đơn vị, không tự tính toán thêm.
-reason="" 
+reason="" khi usable.
 """
 )
 MIN_CHUNK_CHAR = 80
+TARGET_TOTAL = 120  # stop appending once the golden file reaches this size
+
+
+class QAPair(BaseModel):
+    """One question/answer pair grounded in the chunk."""
+
+    question: str
+    ground_truth: str
 
 
 class QAGeneration(BaseModel):
-    """Structured LLM output: whether the chunk is usable, plus the QA pair."""
+    """Structured LLM output: usability flag + up to 2 QA pairs."""
 
     usable: bool
-    question: str
-    ground_truth: str
+    qa_pairs: list[QAPair]
     reason: str = ""
 
 
@@ -152,53 +160,54 @@ def load_seen_question(file_path: Path) -> set[str]:
     return seen
 
 
-def check_hash_dedup_question(
-    outputs_of_LLM: list[QAGeneration],
-    seen: set[str] | None = None,
-) -> list[QAGeneration]:
-    """Filter out QA pairs whose question was already seen (exact match)."""
-    if seen is None:
-        seen = load_seen_question(path)
-    was_unique: list[QAGeneration] = []
-    for output in outputs_of_LLM:
-        if not output.usable:
+def check_hash_dedup_question_pairs(
+    pairs: list[QAPair],
+    seen: set[str],
+) -> list[QAPair]:
+    """Keep pairs whose question hash is new; marks them seen."""
+    kept: list[QAPair] = []
+    for pair in pairs:
+        q = pair.question.strip()
+        if not q or not pair.ground_truth.strip():
             continue
-        h = hashlib.sha256(output.question.strip().encode("utf-8")).hexdigest()
+        h = hashlib.sha256(q.encode("utf-8")).hexdigest()
         if h in seen:
             continue
         seen.add(h)
-        was_unique.append(output)
-    return was_unique
+        kept.append(pair)
+    return kept
+
+
+def golden_count() -> int:
+    """Number of QA records already in the golden file."""
+    if not path.exists():
+        return 0
+    return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
 
 
 def build_golden_dataset() -> None:
-    """Main entry: iterate store chunks, generate QA pairs, dedup, write JSONL."""
+    """Main entry: iterate store chunks, generate up to 2 QA pairs each."""
     seen = load_seen_question(path)
-    store = load_store()
+    store = load_store("user_store")
     chunks = get_all_documents(store)
     chunks_filtered = check_hash_dedup_context(pre_filter(chunks))
     print(f"chunks={len(chunks)} after_pre_dedup={len(chunks_filtered)}")
-    print(f"seen_questions_from_file={len(seen)}")
+    print(f"seen_questions_from_file={len(seen)} golden_total={golden_count()}")
     for chunk in chunks_filtered:
+        if golden_count() >= TARGET_TOTAL:
+            print(f"reached target {TARGET_TOTAL}, stopping")
+            break
         result = datasetCall(chunk)
-        if not result.usable:
-            setgoldenSkipData(
-                chunk, result.question, result.ground_truth, reason=result.reason
-            )
+        if not result.usable or not result.qa_pairs:
+            setgoldenSkipData(chunk, "", "", reason=result.reason or "unusable")
             continue
-        # The LLM already decided usable; only reject empty question/GT.
-        # Short answers like "10 năm" are still valid, so no length check here.
-        if not result.question.strip() or not result.ground_truth.strip():
-            setgoldenSkipData(
-                chunk, result.question, result.ground_truth,
-                reason="empty question/ground_truth",
-            )
-            continue
-        kept = check_hash_dedup_question([result], seen)
+        kept = check_hash_dedup_question_pairs(result.qa_pairs[:2], seen)
+        for pair in kept:
+            if golden_count() >= TARGET_TOTAL:
+                break
+            setgoldenData(chunk, pair.question.strip(), pair.ground_truth.strip())
         if not kept:
-            print("skip dup question:", result.question[:60])
-            continue
-        setgoldenData(chunk, result.question, result.ground_truth)
+            print("skip chunk (dup/empty):", chunk[:60].replace("\n", " "))
 
 
 if __name__ == "__main__":
