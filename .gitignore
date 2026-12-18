@@ -46,3 +46,6 @@ practice/
 # runtime logs
 *.log
 src/golden_dataset/ablation_scores/
+
+# internal audit notes (local only)
+AUDIT.md
