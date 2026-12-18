@@ -63,7 +63,7 @@ def read_jsonl(path: Path) -> list[dict]:
 
 def collect_rag_predictions() -> None:
     """Run the RAG pipeline for unanswered golden questions and append results."""
-    store = load_store()
+    store = load_store("user_store")
     vector_retriever = get_retriever(store)
     all_docs = get_all_documents(store)
 
