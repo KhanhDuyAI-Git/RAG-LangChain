@@ -8,7 +8,9 @@ Placeholders referenced from `README.md`. Capture with the app running
   nodes (`llm_round` → `validate` → `run_tool` → `ToolMessage`) lit up.
 - `receptionist.png` — receptionist mode (token entered) showing the
   expanded tool set.
-- `demo.gif` — ~18 s screen recording of the full booking flow with
+- `demo.gif` — ~30 s screen recording of the full booking flow with
   token-level answer streaming, used at the top of the README. Source:
-  Playwright `record_video` + ffmpeg (`fps=10, scale=1024, 1.33x
-  speed`). Re-record with a live server.
+  `scripts/record_demo.py` (Playwright `record_video`, system Chrome)
+  + ffmpeg two-pass palette (`fps=15, scale=1280, setpts=PTS/1.5`).
+  Raw capture lands in `docs/images/_rec/` (gitignored). Re-record
+  with a live server.
