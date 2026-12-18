@@ -237,6 +237,24 @@ hybrid stage, so rerank's measured value is precision, not coverage.
 The golden datasets (`clinic_qa.jsonl`, `clinic_RAG.jsonl`, ablation files,
 report CSVs) are gitignored — they are regenerated locally, not shipped.
 
+## Local latency benchmark
+
+I benchmarked four representative customer tasks locally with the demo configuration (`gpt-4o`, `bge-m3` embeddings through Ollama, Redis session memory enabled). Each task used ten scenarios repeated three times, for 30 sequential requests per task and 120 requests in total. Every request used a fresh session. Pilot and warm-up requests were excluded.
+
+| Task | Success | p50 | p90 | p95 |
+|---|---:|---:|---:|---:|
+| Policy question (`vector_search`) | 27/30 | 9.698s | 11.065s | 11.772s |
+| Service-price lookup (`lookup_service`) | 30/30 | 5.961s | 6.652s | 6.887s |
+| Availability check (`check_availability`) | 30/30 | 6.731s | 7.495s | 8.135s |
+| Appointment booking (`book_appointment`) | 30/30 | 8.144s | 9.872s | 10.399s |
+| **All tasks** | **117/120** | **7.469s** | **10.305s** | **10.890s** |
+
+Success was verified against task-specific outcomes: citations for policy answers, exact prices for price lookup, valid free slots for availability checks, and exactly one matching `pending` appointment in SQLite for booking requests. Latency percentiles include successful requests only. The three failures were repetitions of one doctor-specialty question where the model answered without calling `vector_search` and reported missing information. Investigation showed that the relevant chunk was present and ranked first when `vector_search` was called directly; the routing prompt did not explicitly cover doctors and their specialties. After expanding that prompt scope, the failed question passed three of three regression checks with citations, while chitchat still skipped tools and price lookup still used `lookup_service`. The original benchmark numbers above were not rewritten.
+
+Stage-level traces showed that retrieval, service resolution and LLM rounds dominate latency. Service resolution through recall/embedding took roughly 2.7–3.0s, while availability calculation and booking writes in SQLite took about 9ms and 21ms respectively. Booking was slower than price lookup mainly because it required three to four LLM rounds instead of two.
+
+This is a local, single-user benchmark, not a production SLA or a concurrency test. The next optimization targets are reducing LLM rounds and avoiding recall/embedding when a service name matches exactly or a trusted service ID is already available.
+
 ## Tests
 
 ```bash
