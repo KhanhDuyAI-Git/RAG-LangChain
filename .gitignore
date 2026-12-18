@@ -45,3 +45,4 @@ frontend/learning-overview.html
 practice/
 # runtime logs
 *.log
+src/golden_dataset/ablation_scores/
