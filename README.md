@@ -278,8 +278,9 @@ data/public/sql/  SQLite schema + synthetic seed scripts (clinic.db local-only)
   live ingest path.
 - `CHUNK_SIZE`/`CHUNK_OVERLAP` env vars are read but unused (chunker
   hardcodes 400/50).
-- Eval is a **single small run** (n=23) on locally generated data —
-  directional, not a benchmark.
+- Eval is a **single run** (n=120 questions over a corpus of only 110
+  embedded chunks, locally generated data) — directional, not a
+  benchmark.
 - `clinic.db` and `chroma_db/` are gitignored; a fresh clone needs the
   init + index steps above before doc questions work.
 - No authentication beyond the shared receptionist token; no rate
