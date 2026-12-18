@@ -1,11 +1,12 @@
 """Record the chat UI demo to a Playwright .webm for the README GIF.
 
 One continuous take covering the full permission cycle:
-  1. Customer books an appointment (resolve_service -> check_availability
-     -> book_appointment, token-level answer streaming).
+  1. Customer books an appointment (resolve_service -> book_appointment,
+     token-level answer streaming).
   2. Customer tries to cancel — no cancel tool in scope, boundary shown.
-  3. Switch to Lễ tân, token field slides open, enter receptionist token.
-  4. Receptionist looks up the booking, then cancels it.
+  3. Camera zooms into the header: click Lễ tân, token field slides open,
+     token typed visibly, then "Phiên mới" resets to a clean session.
+  4. Receptionist (fresh session) looks up the booking, then cancels it.
 
 Prereq: API server running (`uvicorn api.app:app` with PYTHONPATH=src).
 Run with the playwright-enabled interpreter, e.g.:
@@ -34,7 +35,7 @@ TOKEN = _env("RECEPTIONIST_TOKEN")
 
 # Fresh phone per recording => lookup_appointment returns exactly one
 # appointment, so the cancel turn is unambiguous. Bump if re-recording.
-PHONE = "0988111444"
+PHONE = "0988111555"
 
 ASK_LINGER_MS = 3000  # hold on the finished answer + trace panel
 
@@ -47,9 +48,12 @@ STEPS = [
             "xác nhận giúp tôi."),
     # --- Act 2: customer tries beyond scope (no cancel tool) ---
     ("ask", "Hủy lịch vừa rồi giúp tôi với"),
-    # --- Act 3: switch to receptionist ---
+    # --- Act 3: zoom into header, switch role, type token, new session ---
+    ("zoom", True),
     ("role", "receptionist"),
-    ("token", TOKEN),
+    ("token_type", TOKEN),
+    ("new_session",),
+    ("zoom", False),
     ("pause", 1800),
     # --- Act 4: receptionist tools ---
     ("ask", f"Lịch hẹn của bệnh nhân sđt {PHONE} là gì?"),
@@ -64,6 +68,30 @@ async def _scroll_chat_bottom(page) -> None:
         "document.getElementById('chat').scrollTop = "
         "document.getElementById('chat').scrollHeight"
     )
+
+
+async def _set_header_zoom(page, on: bool) -> None:
+    """Fake camera zoom: scale the header so the role/token controls fill
+    the frame. Pure CSS transform — layout underneath is untouched."""
+    await page.evaluate(
+        """(on) => {
+            let s = document.getElementById('demo-zoom');
+            if (!s) {
+                s = document.createElement('style');
+                s.id = 'demo-zoom';
+                document.head.appendChild(s);
+            }
+            s.textContent = on
+                ? 'header{transform:scale(1.7)!important;'
+                  + 'transform-origin:top right!important;'
+                  + 'transition:transform .45s ease!important;'
+                  + 'position:relative!important;z-index:60!important;'
+                  + 'box-shadow:0 10px 40px rgba(0,0,0,.35)!important}'
+                : '';
+        }""",
+        on,
+    )
+    await page.wait_for_timeout(500)  # let the scale transition read
 
 
 async def _ask(page, text: str) -> None:
@@ -101,9 +129,16 @@ async def main() -> None:
             elif kind == "role":
                 await page.click(f'button[data-role="{step[1]}"]')
                 await page.wait_for_timeout(1200)  # thumb + token field slide
-            elif kind == "token":
-                await page.fill("#token", step[1])
-                await page.wait_for_timeout(800)
+            elif kind == "token_type":
+                # Visible typing so viewers see the credential being entered
+                await page.click("#token")
+                await page.keyboard.type(step[1], delay=90)
+                await page.wait_for_timeout(600)
+            elif kind == "new_session":
+                await page.click("#newSession")
+                await page.wait_for_timeout(800)  # chat wipe + panel reset
+            elif kind == "zoom":
+                await _set_header_zoom(page, step[1])
 
         await ctx.close()
         await browser.close()

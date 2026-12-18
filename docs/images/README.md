@@ -8,11 +8,12 @@ Placeholders referenced from `README.md`. Capture with the app running
   nodes (`llm_round` → `validate` → `run_tool` → `ToolMessage`) lit up.
 - `receptionist.png` — receptionist mode (token entered) showing the
   expanded tool set.
-- `demo.gif` — ~44 s continuous screen recording of the full permission
-  cycle: customer booking → customer denied cancel → switch to Lễ tân,
-  enter token → receptionist lookup + cancel, with token-level answer
+- `demo.gif` — ~42 s continuous screen recording of the full permission
+  cycle: customer booking → customer denied cancel → camera zooms into
+  the header (click Lễ tân, token typed, "Phiên mới" resets to a clean
+  session) → receptionist lookup + cancel, with token-level answer
   streaming. Used at the top of the README. Source:
   `scripts/record_demo.py` (Playwright `record_video`, system Chrome —
   requires Redis up for session memory) + ffmpeg two-pass palette
-  (`fps=15, scale=1100, setpts=PTS/2`). Raw capture lands in
+  (`fps=15, scale=1100, setpts=PTS/1.75`). Raw capture lands in
   `docs/images/_rec/` (gitignored). Re-record with a live server.
